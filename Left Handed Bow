@@ -1,0 +1,52 @@
+// ==UserScript==
+// @name         Narrow.One Left-Handed Bow Only
+
+// @namespace    http://tampermonkey.net
+// @version      1.0
+// @description  Mirrors only the first-person bow viewmodel to the right side without flipping the map
+// @match        *://narrow.one/*
+// @grant        none
+// @run-at       document-start
+// ==/UserScript==
+
+(function() {
+    'use strict';
+
+    function hookWebGL(ContextProto) {
+        if (!ContextProto) return;
+
+        let isViewmodelPass = false;
+
+        // 1. Detect when the game clears ONLY the depth buffer mid-frame (standard Three.js viewmodel pass)
+        const origClear = ContextProto.clear;
+        ContextProto.clear = function(mask) {
+            if (mask === this.DEPTH_BUFFER_BIT) {
+                isViewmodelPass = true;
+                // Flip triangle winding order so the mirrored bow isn't inside-out (backface culling)
+                this.frontFace(this.CW);
+            } else if (mask & this.COLOR_BUFFER_BIT) {
+                // Reset at the start of a new frame
+                isViewmodelPass = false;
+                this.frontFace(this.CCW);
+            }
+            return origClear.apply(this, arguments);
+        };
+
+        // 2. Flip the X-axis of projection/model-view matrices during the viewmodel pass
+        const origUniformMatrix4fv = ContextProto.uniformMatrix4fv;
+        ContextProto.uniformMatrix4fv = function(location, transpose, value) {
+            if (isViewmodelPass && value && value.length === 16) {
+                // Check if this looks like a projection matrix (elements [0] and [5] are focal lengths, [11] is -1)
+                if (value[11] === -1 && value[0] > 0 && value[5] > 0) {
+                    const mirrored = new Float32Array(value);
+                    mirrored[0] = -mirrored[0]; // Invert X-axis scale
+                    return origUniformMatrix4fv.call(this, location, transpose, mirrored);
+                }
+            }
+            return origUniformMatrix4fv.apply(this, arguments);
+        };
+    }
+
+    hookWebGL(window.WebGLRenderingContext && WebGLRenderingContext.prototype);
+    hookWebGL(window.WebGL2RenderingContext && WebGL2RenderingContext.prototype);
+})();
