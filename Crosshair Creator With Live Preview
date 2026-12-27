@@ -1,223 +1,320 @@
 // ==UserScript==
-// @name         RA Crosshair Creator
-// @namespace    RA.CustomWorldWalker
-// @version      2.0.0
-// @description  Live crosshair creator with preview, presets and saved profiles. Visual overlay only.
-// @match        *://narrow.one/*
-// @match        *://www.narrow.one/*
+// @name         SENKU // CROSSHAIR MATRIX
+// @namespace    senku.crosshair.matrix
+// @version      1.2.0
+// @description  Futuristic crosshair customizer with live preview and a native-style launcher below Squad.
+// @author       SENKU
+// @match        https://narrow.one/*
+// @match        https://www.narrow.one/*
+// @match        https://narrow-one.com/*
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
 
 (() => {
   'use strict';
-  const ROOT_ID = 'ra-crosshair-creator';
-  if (document.getElementById(ROOT_ID)) return;
+
+  const ID = 'senku-crosshair-matrix';
+  if (document.getElementById(ID)) return;
 
   const defaults = {
-    enabled: true, style: 'classic', color: '#00e5ff',
-    size: 22, thickness: 2, gap: 5, opacity: 95,
-    rotation: 0, outline: true, centerDot: true
+    shape: 'cross',
+    color: '#00eaff',
+    size: 24,
+    thickness: 3,
+    gap: 6,
+    opacity: 100,
+    outline: true,
+    dot: false,
+    visible: true
   };
-  let settings = { ...defaults };
-  let profiles = [null, null, null];
+
+  let cfg = { ...defaults };
   try {
-    const saved = JSON.parse(localStorage.getItem('ra-crosshair-creator-v2') || '{}');
-    settings = { ...defaults, ...(saved.settings || {}) };
-    profiles = Array.isArray(saved.profiles) ? saved.profiles.slice(0, 3) : profiles;
+    const saved = JSON.parse(localStorage.getItem('senku-crosshair-matrix-v1') || 'null');
+    if (saved && typeof saved === 'object') cfg = { ...defaults, ...saved };
   } catch (_) {}
 
-  const style = document.createElement('style');
-  style.textContent = `
-    #ra-cc-live, #ra-cc-preview { --ra-color:#00e5ff; --ra-thick:2px; --ra-arm:22px; --ra-gap:5px; --ra-dot:4px; --ra-ring:22px; --ra-opacity:.95; }
-    #ra-cc-live { position:fixed;left:50%;top:50%;z-index:2147483000;pointer-events:none;transform:translate(-50%,-50%);opacity:var(--ra-opacity); }
-    #ra-cc-preview { position:relative;width:100px;height:100px;opacity:var(--ra-opacity); }
-    .ra-cc-cross { position:absolute;left:50%;top:50%;width:0;height:0;transform:translate(-50%,-50%) rotate(var(--ra-rotation,0deg)); }
-    .ra-cc-part { position:absolute;display:block;box-sizing:border-box;background:var(--ra-color);border-radius:2px; }
-    .ra-cc-outline .ra-cc-part { filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
-    .ra-cc-top {left:50%;bottom:var(--ra-gap);width:var(--ra-thick);height:var(--ra-arm);transform:translateX(-50%);}
-    .ra-cc-bottom {left:50%;top:var(--ra-gap);width:var(--ra-thick);height:var(--ra-arm);transform:translateX(-50%);}
-    .ra-cc-left {right:var(--ra-gap);top:50%;width:var(--ra-arm);height:var(--ra-thick);transform:translateY(-50%);}
-    .ra-cc-right {left:var(--ra-gap);top:50%;width:var(--ra-arm);height:var(--ra-thick);transform:translateY(-50%);}
-    .ra-cc-center {left:50%;top:50%;width:var(--ra-dot);height:var(--ra-dot);border-radius:50%;transform:translate(-50%,-50%);}
-    .ra-cc-ring {left:50%;top:50%;width:var(--ra-ring);height:var(--ra-ring);border:var(--ra-thick) solid var(--ra-color);border-radius:50%;background:transparent;transform:translate(-50%,-50%);}
-    .ra-cc-cross[data-style="dot"] .ra-cc-part:not(.ra-cc-center),
-    .ra-cc-cross[data-style="ring"] .ra-cc-part:not(.ra-cc-ring),
-    .ra-cc-cross:not([data-style="square"]) .ra-cc-square {display:none;}
-    .ra-cc-cross[data-style="square"] .ra-cc-part:not(.ra-cc-square),
-    .ra-cc-cross[data-style="classic"] .ra-cc-part.ra-cc-ring,
-    .ra-cc-cross[data-style="plus"] .ra-cc-part.ra-cc-ring,
-    .ra-cc-cross[data-style="x"] .ra-cc-part.ra-cc-ring {display:none;}
-    .ra-cc-cross[data-style="square"] .ra-cc-square {left:50%;top:50%;width:var(--ra-ring);height:var(--ra-ring);border:var(--ra-thick) solid var(--ra-color);background:transparent;transform:translate(-50%,-50%);}
-    .ra-cc-cross[data-style="x"] .ra-cc-top {transform:translateX(-50%) rotate(45deg);}
-    .ra-cc-cross[data-style="x"] .ra-cc-bottom {transform:translateX(-50%) rotate(45deg);}
-    .ra-cc-cross[data-style="x"] .ra-cc-left {transform:translateY(-50%) rotate(45deg);}
-    .ra-cc-cross[data-style="x"] .ra-cc-right {transform:translateY(-50%) rotate(45deg);}
-    .ra-cc-cross.no-center .ra-cc-center {display:none;}
-    #ra-cc-launch {position:fixed;top:12px;left:12px;z-index:2147483002;padding:8px 11px;border:1px solid #00dfff;border-radius:9px;background:rgba(5,20,38,.96);color:#00e5ff;font:800 11px system-ui;letter-spacing:.5px;}
-    #ra-cc-panel {position:fixed;top:54px;left:8px;z-index:2147483001;width:min(330px,calc(100vw - 16px));max-height:calc(100dvh - 66px);overflow:auto;box-sizing:border-box;padding:13px;color:#eafaff;background:rgba(5,15,32,.98);border:1px solid #00c8e8;border-radius:14px;box-shadow:0 10px 35px #0008;font:13px/1.4 system-ui,sans-serif;}
-    #ra-cc-panel * {box-sizing:border-box;}
-    #ra-cc-panel .head {display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;}
-    #ra-cc-panel .brand {font-weight:900;letter-spacing:1px;color:#00e5ff;}
-    #ra-cc-panel button {border:1px solid #087f9b;background:#0b2942;color:#eafaff;border-radius:8px;padding:7px 9px;font:700 11px system-ui;}
-    #ra-cc-panel button.active {background:#006b83;border-color:#00e5ff;}
-    #ra-cc-panel .close {font-size:18px;padding:2px 9px;}
-    #ra-cc-panel .preview {display:flex;align-items:center;justify-content:center;min-height:118px;margin:8px 0 12px;border:1px solid #14536b;border-radius:10px;background:radial-gradient(circle,#19364a 1px,transparent 1px);background-size:12px 12px;background-color:#081321;}
-    #ra-cc-panel .preview-label {color:#8eb6c2;font-size:10px;letter-spacing:1px;text-align:center;}
-    #ra-cc-panel .group {margin:10px 0;}
-    #ra-cc-panel label {display:flex;justify-content:space-between;gap:8px;margin-bottom:5px;color:#c5eaf2;}
-    #ra-cc-panel input[type=range] {width:100%;accent-color:#00d7f5;}
-    #ra-cc-panel input[type=color] {width:44px;height:28px;border:0;background:transparent;}
-    #ra-cc-panel .grid {display:grid;grid-template-columns:repeat(3,1fr);gap:5px;}
-    #ra-cc-panel .presets {display:grid;grid-template-columns:repeat(4,1fr);gap:5px;}
-    #ra-cc-panel .toggle-row,#ra-cc-panel .actions {display:flex;gap:6px;flex-wrap:wrap;}
-    #ra-cc-panel .hint {color:#8eb6c2;font-size:10px;margin-top:9px;}
-    @media(max-width:600px){#ra-cc-panel{width:min(310px,calc(100vw - 16px));}}
+  const css = document.createElement('style');
+  css.textContent = `
+    #scm-root{position:fixed;inset:0;z-index:2147483000;pointer-events:none;font-family:Arial,sans-serif;color:#dffaff}
+    #scm-crosshair{position:fixed;left:50%;top:50%;width:0;height:0;pointer-events:none;z-index:2147482999}
+    #scm-preview{height:150px;position:relative;overflow:hidden;border:1px solid rgba(0,234,255,.22);border-radius:9px;background:radial-gradient(ellipse at center,rgba(0,234,255,.10),rgba(3,12,24,.96) 72%),linear-gradient(rgba(0,234,255,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(0,234,255,.055) 1px,transparent 1px);background-size:auto,18px 18px,18px 18px;}
+    #scm-preview-tag{position:absolute;left:10px;top:8px;color:#4c9eaf;font-size:8px;letter-spacing:1.5px;pointer-events:none}
+    #scm-preview-anchor{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none}
+    #scm-crosshair .part,#scm-preview-anchor .part{position:absolute;background:var(--scm-color);opacity:var(--scm-opacity);box-shadow:0 0 5px var(--scm-color),0 0 12px color-mix(in srgb,var(--scm-color),transparent 35%);border:var(--scm-outline) solid rgba(0,0,0,.9);box-sizing:content-box}
+    #scm-crosshair .h,#scm-preview-anchor .h{left:calc(-1 * (var(--scm-gap) + var(--scm-size)));top:0;transform:translateY(-50%);width:var(--scm-size);height:var(--scm-thick)}
+    #scm-crosshair .h.r,#scm-preview-anchor .h.r{left:var(--scm-gap)}
+    #scm-crosshair .v,#scm-preview-anchor .v{top:calc(-1 * (var(--scm-gap) + var(--scm-size)));left:0;transform:translateX(-50%);width:var(--scm-thick);height:var(--scm-size)}
+    #scm-crosshair .v.b,#scm-preview-anchor .v.b{top:var(--scm-gap)}
+    #scm-crosshair .center,#scm-preview-anchor .center{position:absolute;left:0;top:0;width:var(--scm-dot);height:var(--scm-dot);transform:translate(-50%,-50%);border-radius:50%;background:var(--scm-color);box-shadow:0 0 8px var(--scm-color);border:1px solid #06121b}
+    #scm-crosshair .center.big,#scm-preview-anchor .center.big{width:var(--scm-size);height:var(--scm-size)}\n    #scm-crosshair .ring,#scm-preview-anchor .ring{position:absolute;left:0;top:0;width:calc(var(--scm-size)*1.25);height:calc(var(--scm-size)*1.25);transform:translate(-50%,-50%);border:var(--scm-thick) solid var(--scm-color);border-radius:50%;opacity:var(--scm-opacity);box-shadow:0 0 10px var(--scm-color)}
+    #scm-crosshair .square,#scm-preview-anchor .square{position:absolute;left:0;top:0;width:calc(var(--scm-size)*1.2);height:calc(var(--scm-size)*1.2);transform:translate(-50%,-50%);border:var(--scm-thick) solid var(--scm-color);opacity:var(--scm-opacity);box-shadow:0 0 10px var(--scm-color)}
+    #scm-crosshair .diamond,#scm-preview-anchor .diamond{position:absolute;left:0;top:0;width:calc(var(--scm-size)*.9);height:calc(var(--scm-size)*.9);transform:translate(-50%,-50%) rotate(45deg);border:var(--scm-thick) solid var(--scm-color);opacity:var(--scm-opacity);box-shadow:0 0 10px var(--scm-color)}
+    #scm-panel{position:fixed;right:12px;top:12px;width:min(340px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;pointer-events:auto;background:linear-gradient(145deg,rgba(5,20,36,.97),rgba(3,9,20,.97));border:1px solid rgba(0,234,255,.55);border-radius:14px;box-shadow:0 0 24px rgba(0,234,255,.17),inset 0 0 22px rgba(0,234,255,.04);backdrop-filter:blur(14px);display:none}
+    #scm-panel.open{display:block}
+    #scm-head{position:sticky;top:0;background:rgba(4,15,28,.98);padding:13px 14px;border-bottom:1px solid rgba(0,234,255,.2);display:flex;align-items:center;justify-content:space-between;z-index:2}
+    #scm-brand{font-size:13px;font-weight:800;letter-spacing:2px;color:#00eaff}#scm-sub{font-size:9px;color:#6fa9ba;letter-spacing:1.5px;margin-top:4px}
+    #scm-close{border:1px solid #17657a;background:#071c2b;color:#bffaff;border-radius:8px;padding:7px 10px}
+    .scm-body{padding:12px;display:grid;gap:12px}.scm-card{border:1px solid rgba(0,234,255,.16);background:rgba(8,30,48,.62);border-radius:10px;padding:11px}
+    .scm-label{font-size:10px;color:#80b9c9;letter-spacing:1.2px;text-transform:uppercase;margin-bottom:8px}
+    .scm-shapes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+    .scm-btn{border:1px solid #18536a;background:#071827;color:#c9f7ff;border-radius:8px;padding:9px 6px;font-size:11px}
+    .scm-btn.active{border-color:#00eaff;background:rgba(0,234,255,.13);box-shadow:0 0 10px rgba(0,234,255,.13);color:#fff}
+    .scm-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px;margin:9px 0}
+    .scm-row label{font-size:12px;color:#c5e8ee}.scm-val{font-size:11px;color:#00eaff;min-width:35px;text-align:right}
+    input[type=range]{width:100%;accent-color:#00eaff}
+    input[type=color]{width:42px;height:30px;background:none;border:1px solid #23677a;border-radius:6px;padding:2px}
+    .scm-toggle{display:flex;justify-content:space-between;align-items:center;font-size:12px;margin:10px 0;color:#c5e8ee}
+    .scm-toggle input{accent-color:#00eaff;width:17px;height:17px}
+    .scm-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+    #scm-launch{position:fixed;left:12px;top:50%;width:42px;height:42px;display:grid;place-items:center;padding:0;pointer-events:auto;box-sizing:border-box;border:1px solid rgba(190,205,220,.38);background:#263746;color:#ffffff;border-radius:0;font:700 20px/1 Arial,sans-serif;text-shadow:0 1px 1px rgba(0,0,0,.55);box-shadow:0 2px 4px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.10);touch-action:manipulation;z-index:2147483647;visibility:visible;}
+    #scm-launch:active{filter:brightness(1.18);transform:translateY(1px);}
+    #scm-panel *{box-sizing:border-box}
+    @media(max-width:600px){#scm-panel{top:auto;bottom:66px;right:8px;width:min(330px,calc(100vw - 16px));max-height:72dvh}}
   `;
-  document.head.appendChild(style);
+  document.head.appendChild(css);
 
-  const makeCross = (id) => {
-    const wrap = document.createElement('div');
-    wrap.id = id;
-    wrap.className = 'ra-cc-cross ra-cc-outline';
-    wrap.innerHTML = `
-      <i class="ra-cc-part ra-cc-top"></i><i class="ra-cc-part ra-cc-bottom"></i>
-      <i class="ra-cc-part ra-cc-left"></i><i class="ra-cc-part ra-cc-right"></i>
-      <i class="ra-cc-part ra-cc-center"></i><i class="ra-cc-part ra-cc-ring"></i>
-      <i class="ra-cc-part ra-cc-square"></i>`;
-    return wrap;
-  };
+  const root = document.createElement('div');
+  root.id = ID;
+  root.innerHTML = `
+    <div id="scm-crosshair" aria-hidden="true"></div>
+    <button id="scm-launch" type="button" aria-label="Open Crosshair Matrix" title="SENKU // CROSSHAIR MATRIX">★</button>
+    <section id="scm-panel" aria-label="Crosshair Matrix controls">
+      <header id="scm-head"><div><div id="scm-brand">SENKU // CROSSHAIR MATRIX</div><div id="scm-sub">VISUAL CONFIGURATION SYSTEM · v1.1</div></div><button id="scm-close" type="button">✕</button></header>
+      <div class="scm-body">
+        <div class="scm-card"><div class="scm-label">LIVE PREVIEW / REAL-TIME OUTPUT</div>
+          <div id="scm-preview"><span id="scm-preview-tag">SENKU VISUAL SIMULATION</span><div id="scm-preview-anchor"></div></div>
+          <div style="font-size:9px;color:#6fa9ba;text-align:center;margin-top:7px">Changes appear here instantly as you customize.</div>
+        </div>
+        <div class="scm-card"><div class="scm-label">01 / Crosshair geometry</div>
+          <div class="scm-shapes">
+            <button class="scm-btn" data-shape="cross">＋ Cross</button>
+            <button class="scm-btn" data-shape="dot">● Dot</button>
+            <button class="scm-btn" data-shape="circle">◎ Circle</button>
+            <button class="scm-btn" data-shape="square">□ Square</button>
+            <button class="scm-btn" data-shape="diamond">◇ Diamond</button>
+            <button class="scm-btn" data-shape="precision">⊕ Precision</button>
+          </div>
+        </div>
+        <div class="scm-card"><div class="scm-label">02 / Appearance</div>
+          <div class="scm-row"><label for="scm-color">Energy colour</label><input id="scm-color" type="color"></div>
+          <div class="scm-row"><label for="scm-size">Size</label><span class="scm-val" id="scm-size-v"></span></div><input id="scm-size" type="range" min="4" max="48" step="1">
+          <div class="scm-row"><label for="scm-thickness">Thickness</label><span class="scm-val" id="scm-thickness-v"></span></div><input id="scm-thickness" type="range" min="1" max="8" step="1">
+          <div class="scm-row"><label for="scm-gap">Gap</label><span class="scm-val" id="scm-gap-v"></span></div><input id="scm-gap" type="range" min="0" max="20" step="1">
+          <div class="scm-row"><label for="scm-opacity">Opacity</label><span class="scm-val" id="scm-opacity-v"></span></div><input id="scm-opacity" type="range" min="10" max="100" step="5">
+        </div>
+        <div class="scm-card"><div class="scm-label">03 / Advanced optics</div>
+          <label class="scm-toggle">Centre dot <input id="scm-dot" type="checkbox"></label>
+          <label class="scm-toggle">Dark outline <input id="scm-outline" type="checkbox"></label>
+          <label class="scm-toggle">Crosshair visible <input id="scm-visible" type="checkbox"></label>
+        </div>
+        <div class="scm-card"><div class="scm-label">04 / Preset protocols</div>
+          <div class="scm-actions">
+            <button class="scm-btn" data-preset="cyan">CYAN CORE</button>
+            <button class="scm-btn" data-preset="precision">PRECISION</button>
+            <button class="scm-btn" data-preset="minimal">MINIMAL</button>
+            <button class="scm-btn" data-preset="pulse">VIOLET</button>
+          </div>
+        </div>
+        <div class="scm-actions">
+          <button class="scm-btn" id="scm-save">SAVE CONFIG</button>
+          <button class="scm-btn" id="scm-reset">RESET DEFAULTS</button>
+        </div>
+      </div>
+    </section>`;
+  document.body.appendChild(root);
 
-  const live = document.createElement('div');
-  live.id = 'ra-cc-live';
-  live.appendChild(makeCross('ra-cc-live-cross'));
-  document.body.appendChild(live);
+  const cross = root.querySelector('#scm-crosshair');
+  const preview = root.querySelector('#scm-preview-anchor');
+  const panel = root.querySelector('#scm-panel');
+  const $ = (s) => root.querySelector(s);
 
-  const launch = document.createElement('button');
-  launch.id = 'ra-cc-launch';
-  launch.type = 'button';
-  launch.textContent = 'RA CROSSHAIR';
-  document.body.appendChild(launch);
+  // Dock below Squad when its HUD element can be identified.
+  // Keep a visible fallback position at all times (some game builds draw Squad
+  // in a canvas or use labels that are not exposed as normal DOM text).
+  let dockedSquad = null;
+  let squadResizeObserver = null;
 
-  const panel = document.createElement('section');
-  panel.id = 'ra-cc-panel';
-  panel.hidden = true;
-  panel.innerHTML = `
-    <div class="head"><span class="brand">RA CROSSHAIR CREATOR</span><button class="close" data-close>×</button></div>
-    <div class="preview-label">LIVE PREVIEW · UPDATES AS YOU EDIT</div>
-    <div class="preview"><div id="ra-cc-preview"></div></div>
-    <div class="group"><label>SHAPE</label><div class="grid">
-      <button data-style="classic">CLASSIC</button><button data-style="plus">PLUS</button><button data-style="dot">DOT</button>
-      <button data-style="ring">RING</button><button data-style="x">X STYLE</button><button data-style="square">SQUARE</button>
-    </div></div>
-    <div class="group"><label for="ra-cc-color">COLOUR</label><input id="ra-cc-color" type="color"></div>
-    <div class="group"><label for="ra-cc-size">ARM / SHAPE SIZE <span id="ra-cc-size-v"></span></label><input id="ra-cc-size" type="range" min="5" max="42"></div>
-    <div class="group"><label for="ra-cc-thick">THICKNESS <span id="ra-cc-thick-v"></span></label><input id="ra-cc-thick" type="range" min="1" max="7"></div>
-    <div class="group"><label for="ra-cc-gap">CENTRE GAP <span id="ra-cc-gap-v"></span></label><input id="ra-cc-gap" type="range" min="0" max="18"></div>
-    <div class="group"><label for="ra-cc-rotation">ROTATION <span id="ra-cc-rotation-v"></span></label><input id="ra-cc-rotation" type="range" min="0" max="360" step="5"></div>
-    <div class="group"><label for="ra-cc-opacity">OPACITY <span id="ra-cc-opacity-v"></span></label><input id="ra-cc-opacity" type="range" min="20" max="100" step="5"></div>
-    <div class="group toggle-row">
-      <button id="ra-cc-outline">OUTLINE: ON</button>
-      <button id="ra-cc-center">CENTRE DOT: ON</button>
-      <button id="ra-cc-enabled">OVERLAY: ON</button>
-    </div>
-    <div class="group"><label>QUICK PRESETS</label><div class="presets">
-      <button data-preset="cyan">CYAN</button><button data-preset="green">GREEN</button>
-      <button data-preset="red">RED</button><button data-preset="white">WHITE</button>
-    </div></div>
-    <div class="group"><label>SAVE / LOAD PROFILES</label><div class="grid">
-      <button data-save="0">SAVE 1</button><button data-save="1">SAVE 2</button><button data-save="2">SAVE 3</button>
-      <button data-load="0">LOAD 1</button><button data-load="1">LOAD 2</button><button data-load="2">LOAD 3</button>
-    </div><div class="hint">Save overwrites that slot. Load applies the saved design.</div></div>
-    <div class="group actions"><button id="ra-cc-reset">RESET DEFAULTS</button><button id="ra-cc-hide">CLOSE PANEL</button></div>
-    <div class="hint">Screen overlay only. It does not change game aiming, hit detection, or controls. Drag-free fixed launcher is kept at the top-left.</div>
-  `;
-  document.body.appendChild(panel);
+  function squadLabel(el) {
+    return [
+      el.innerText,
+      el.textContent,
+      el.getAttribute && el.getAttribute('aria-label'),
+      el.getAttribute && el.getAttribute('title')
+    ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  }
 
-  const $ = (q) => panel.querySelector(q);
-  const crossNodes = [live.querySelector('.ra-cc-cross')];
-  const preview = $('#ra-cc-preview');
-  preview.appendChild(makeCross('ra-cc-preview-cross'));
-  crossNodes.push(preview.firstElementChild);
+  function findSquadControl() {
+    const selectors = 'button,[role="button"],a,[tabindex],div,span';
+    const nodes = [...document.querySelectorAll(selectors)];
+    const matches = nodes.filter(el => {
+      if (root.contains(el) || !el.getClientRects().length) return false;
+      if (!/\bsquad\b/i.test(squadLabel(el))) return false;
+      const r = el.getBoundingClientRect();
+      return r.width >= 18 && r.height >= 18 &&
+             r.width <= 260 && r.height <= 130 &&
+             r.bottom > 0 && r.top < innerHeight;
+    });
+
+    matches.sort((a, b) => {
+      const ai = /^(BUTTON|A)$/.test(a.tagName) || a.getAttribute('role') === 'button' || a.hasAttribute('tabindex');
+      const bi = /^(BUTTON|A)$/.test(b.tagName) || b.getAttribute('role') === 'button' || b.hasAttribute('tabindex');
+      const ar = a.getBoundingClientRect(), br = b.getBoundingClientRect();
+      return Number(bi) - Number(ai) ||
+        squadLabel(a).length - squadLabel(b).length ||
+        (ar.width * ar.height) - (br.width * br.height);
+    });
+    return matches[0] || null;
+  }
+
+  function placeLauncher() {
+    const launch = $('#scm-launch');
+    if (!launch) return;
+
+    const target = findSquadControl();
+    if (!target) {
+      // Visible fallback: never leave the launcher hidden if Squad is rendered
+      // outside the DOM or its label cannot be detected.
+      launch.style.left = '12px';
+      launch.style.top = '50%';
+      launch.style.visibility = 'visible';
+      launch.dataset.docked = 'fallback';
+      dockedSquad = null;
+      return;
+    }
+
+    if (target !== dockedSquad) {
+      if (squadResizeObserver) squadResizeObserver.disconnect();
+      dockedSquad = target;
+      if (window.ResizeObserver) {
+        squadResizeObserver = new ResizeObserver(queuePlaceLauncher);
+        squadResizeObserver.observe(target);
+      }
+    }
+
+    const r = target.getBoundingClientRect();
+    const size = 42;
+    const gap = 5;
+    const left = Math.max(4, Math.min(r.left + (r.width - size) / 2, innerWidth - size - 4));
+    const top = Math.max(4, Math.min(r.bottom + gap, innerHeight - size - 4));
+
+    launch.style.width = `${size}px`;
+    launch.style.height = `${size}px`;
+    launch.style.minWidth = `${size}px`;
+    launch.style.minHeight = `${size}px`;
+    launch.style.maxWidth = `${size}px`;
+    launch.style.maxHeight = `${size}px`;
+    launch.style.aspectRatio = '1 / 1';
+    launch.style.borderRadius = '0px';
+    launch.style.padding = '0';
+    launch.style.left = `${left}px`;
+    launch.style.top = `${top}px`;
+    launch.style.visibility = 'visible';
+    launch.dataset.docked = 'true';
+  }
+
+  let placeQueued = false;
+  function queuePlaceLauncher() {
+    if (placeQueued) return;
+    placeQueued = true;
+    requestAnimationFrame(() => {
+      placeQueued = false;
+      placeLauncher();
+    });
+  }
+
+  window.addEventListener('resize', queuePlaceLauncher, { passive: true });
+  window.addEventListener('scroll', queuePlaceLauncher, { passive: true, capture: true });
+  const hudObserver = new MutationObserver(queuePlaceLauncher);
+  hudObserver.observe(document.body, { childList: true, subtree: true, attributes: true });
+
+  // Re-check repeatedly because the HUD may appear after the script starts.
+  let dockAttempts = 0;
+  const dockTimer = setInterval(() => {
+    queuePlaceLauncher();
+    dockAttempts += 1;
+    if (dockAttempts >= 80) clearInterval(dockTimer);
+  }, 250);
+  setTimeout(queuePlaceLauncher, 1000);
 
   function persist() {
-    try { localStorage.setItem('ra-crosshair-creator-v2', JSON.stringify({settings, profiles})); } catch (_) {}
-  }
-  function applyTo(node) {
-    const size = settings.size;
-    node.dataset.style = settings.style;
-    node.classList.toggle('ra-cc-outline', settings.outline);
-    node.classList.toggle('no-center', !settings.centerDot);
-    node.style.setProperty('--ra-color', settings.color);
-    node.style.setProperty('--ra-arm', `${size}px`);
-    node.style.setProperty('--ra-thick', `${settings.thickness}px`);
-    node.style.setProperty('--ra-gap', `${settings.gap}px`);
-    node.style.setProperty('--ra-dot', `${Math.max(2, settings.thickness + 1)}px`);
-    node.style.setProperty('--ra-ring', `${Math.max(10, size)}px`);
-    node.style.setProperty('--ra-opacity', String(settings.opacity / 100));
-    node.style.opacity = String(settings.opacity / 100);
-    node.style.setProperty('--ra-rotation', `${settings.rotation}deg`);
-  }
-  function render() {
-    crossNodes.forEach(applyTo);
-    live.hidden = !settings.enabled;
-    const controls = [
-      ['color', 'color'], ['size', 'size'], ['thick', 'thickness'],
-      ['gap', 'gap'], ['rotation', 'rotation'], ['opacity', 'opacity']
-    ];
-    controls.forEach(([id, key]) => {
-      $(`#ra-cc-${id}`).value = settings[key];
-      $(`#ra-cc-${id}-v`).textContent = key === 'opacity' ? `${settings[key]}%` : key === 'rotation' ? `${settings[key]}°` : `${settings[key]}px`;
-    });
-    panel.querySelectorAll('[data-style]').forEach(b => b.classList.toggle('active', b.dataset.style === settings.style));
-    $('#ra-cc-outline').textContent = `OUTLINE: ${settings.outline ? 'ON' : 'OFF'}`;
-    $('#ra-cc-center').textContent = `CENTRE DOT: ${settings.centerDot ? 'ON' : 'OFF'}`;
-    $('#ra-cc-enabled').textContent = `OVERLAY: ${settings.enabled ? 'ON' : 'OFF'}`;
-    $('#ra-cc-outline').classList.toggle('active', settings.outline);
-    $('#ra-cc-center').classList.toggle('active', settings.centerDot);
-    $('#ra-cc-enabled').classList.toggle('active', settings.enabled);
-    persist();
+    try { localStorage.setItem('senku-crosshair-matrix-v1', JSON.stringify(cfg)); } catch (_) {}
   }
 
-  launch.addEventListener('click', () => { panel.hidden = !panel.hidden; });
-  panel.addEventListener('click', (e) => {
-    const styleButton = e.target.closest('[data-style]');
-    const presetButton = e.target.closest('[data-preset]');
-    if (styleButton) settings.style = styleButton.dataset.style;
-    if (presetButton) {
-      const presets = {
-        cyan: {color:'#00e5ff',style:'classic',size:22,thickness:2,gap:5,rotation:0},
-        green: {color:'#39ff88',style:'dot',size:18,thickness:3,gap:3,rotation:0},
-        red: {color:'#ff4b5c',style:'x',size:24,thickness:2,gap:4,rotation:0},
-        white: {color:'#ffffff',style:'ring',size:25,thickness:2,gap:4,rotation:0}
-      };
-      Object.assign(settings, presets[presetButton.dataset.preset]);
+  function render() {
+    cross.innerHTML = '';
+    cross.style.display = cfg.visible ? 'block' : 'none';
+    cross.style.setProperty('--scm-color', cfg.color);
+    cross.style.setProperty('--scm-size', `${cfg.size}px`);
+    cross.style.setProperty('--scm-thick', `${cfg.thickness}px`);
+    cross.style.setProperty('--scm-gap', `${cfg.gap}px`);
+    cross.style.setProperty('--scm-opacity', cfg.opacity / 100);
+    cross.style.setProperty('--scm-dot', `${Math.max(3, cfg.thickness + 2)}px`);
+    cross.style.setProperty('--scm-outline', cfg.outline ? '1px' : '0px');
+    const add = (className) => {
+      const el = document.createElement('i');
+      el.className = className;
+      cross.appendChild(el);
+    };
+    switch (cfg.shape) {
+      case 'cross': add('part h'); add('part h r'); add('part v'); add('part v b'); break;
+      case 'dot': add('center big'); break;
+      case 'circle': add('ring'); break;
+      case 'square': add('square'); break;
+      case 'diamond': add('diamond'); break;
+      case 'precision': add('part h'); add('part h r'); add('part v'); add('part v b'); add('ring'); break;
     }
-    const saveButton = e.target.closest('[data-save]');
-    const loadButton = e.target.closest('[data-load]');
-    if (saveButton) profiles[Number(saveButton.dataset.save)] = {...settings};
-    if (loadButton) {
-      const savedProfile = profiles[Number(loadButton.dataset.load)];
-      if (savedProfile) settings = {...defaults, ...savedProfile};
-    }
-    if (e.target.closest('[data-close]') || e.target.closest('#ra-cc-hide')) panel.hidden = true;
-    if (e.target.closest('#ra-cc-outline')) settings.outline = !settings.outline;
-    if (e.target.closest('#ra-cc-center')) settings.centerDot = !settings.centerDot;
-    if (e.target.closest('#ra-cc-enabled')) settings.enabled = !settings.enabled;
-    if (e.target.closest('#ra-cc-reset')) settings = {...defaults};
+    if (cfg.dot && cfg.shape !== 'dot') add('center');
+    // Mirror the exact rendered crosshair into the editor preview.
+    preview.innerHTML = cross.innerHTML;
+    ['--scm-color','--scm-size','--scm-thick','--scm-gap','--scm-opacity','--scm-dot','--scm-outline'].forEach(prop => {
+      preview.style.setProperty(prop, cross.style.getPropertyValue(prop));
+    });
+    ['shape','color','size','thickness','gap','opacity','dot','outline','visible'].forEach(k => {
+      const el = $(`#scm-${k}`);
+      if (el) {
+        if (el.type === 'checkbox') el.checked = !!cfg[k];
+        else el.value = cfg[k];
+      }
+      const val = $(`#scm-${k}-v`);
+      if (val) val.textContent = k === 'opacity' ? `${cfg[k]}%` : `${cfg[k]}${k === 'size' || k === 'gap' || k === 'thickness' ? 'px' : ''}`;
+    });
+    root.querySelectorAll('[data-shape]').forEach(b => b.classList.toggle('active', b.dataset.shape === cfg.shape));
+  }
+
+  root.addEventListener('input', (e) => {
+    const el = e.target;
+    const key = el.id && el.id.startsWith('scm-') ? el.id.slice(4) : '';
+    if (!['color','size','thickness','gap','opacity','dot','outline','visible'].includes(key)) return;
+    cfg[key] = el.type === 'checkbox' ? el.checked : (el.type === 'range' ? Number(el.value) : el.value);
     render();
+    persist();
   });
 
-  const inputs = {
-    'ra-cc-color': ['color', String],
-    'ra-cc-size': ['size', Number],
-    'ra-cc-thick': ['thickness', Number],
-    'ra-cc-gap': ['gap', Number],
-    'ra-cc-rotation': ['rotation', Number],
-    'ra-cc-opacity': ['opacity', Number]
-  };
-  Object.entries(inputs).forEach(([id, [key, cast]]) => {
-    $(`#${id}`).addEventListener('input', e => { settings[key] = cast(e.target.value); render(); });
+  root.addEventListener('click', (e) => {
+    const shape = e.target.closest('[data-shape]');
+    if (shape) { cfg.shape = shape.dataset.shape; render(); persist(); return; }
+    const preset = e.target.closest('[data-preset]');
+    if (preset) {
+      const presets = {
+        cyan: { ...defaults, color:'#00eaff', shape:'cross', size:22, thickness:3, gap:6 },
+        precision: { ...defaults, color:'#ffffff', shape:'precision', size:13, thickness:2, gap:5, dot:true },
+        minimal: { ...defaults, color:'#7dffb2', shape:'dot', size:7, thickness:2, gap:2, opacity:85 },
+        pulse: { ...defaults, color:'#b58cff', shape:'diamond', size:17, thickness:2, gap:4 }
+      };
+      cfg = { ...presets[preset.dataset.preset] };
+      render(); persist(); return;
+    }
+    if (e.target.closest && e.target.closest('#scm-launch')) panel.classList.toggle('open');
+    if (e.target.closest && e.target.closest('#scm-close')) panel.classList.remove('open');
+    if (e.target.id === 'scm-save') { persist(); e.target.textContent = 'SAVED ✓'; setTimeout(() => { if (e.target) e.target.textContent = 'SAVE CONFIG'; }, 1100); }
+    if (e.target.id === 'scm-reset') { cfg = { ...defaults }; render(); persist(); }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'F8') { e.preventDefault(); panel.classList.toggle('open'); }
+    if (e.key === 'Escape') panel.classList.remove('open');
   });
 
   render();
