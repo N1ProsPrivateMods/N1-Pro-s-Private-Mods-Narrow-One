@@ -1,0 +1,224 @@
+// ==UserScript==
+// @name         RA Crosshair Creator
+// @namespace    RA.CustomWorldWalker
+// @version      2.0.0
+// @description  Live crosshair creator with preview, presets and saved profiles. Visual overlay only.
+// @match        *://narrow.one/*
+// @match        *://www.narrow.one/*
+// @run-at       document-idle
+// @grant        none
+// ==/UserScript==
+
+(() => {
+  'use strict';
+  const ROOT_ID = 'ra-crosshair-creator';
+  if (document.getElementById(ROOT_ID)) return;
+
+  const defaults = {
+    enabled: true, style: 'classic', color: '#00e5ff',
+    size: 22, thickness: 2, gap: 5, opacity: 95,
+    rotation: 0, outline: true, centerDot: true
+  };
+  let settings = { ...defaults };
+  let profiles = [null, null, null];
+  try {
+    const saved = JSON.parse(localStorage.getItem('ra-crosshair-creator-v2') || '{}');
+    settings = { ...defaults, ...(saved.settings || {}) };
+    profiles = Array.isArray(saved.profiles) ? saved.profiles.slice(0, 3) : profiles;
+  } catch (_) {}
+
+  const style = document.createElement('style');
+  style.textContent = `
+    #ra-cc-live, #ra-cc-preview { --ra-color:#00e5ff; --ra-thick:2px; --ra-arm:22px; --ra-gap:5px; --ra-dot:4px; --ra-ring:22px; --ra-opacity:.95; }
+    #ra-cc-live { position:fixed;left:50%;top:50%;z-index:2147483000;pointer-events:none;transform:translate(-50%,-50%);opacity:var(--ra-opacity); }
+    #ra-cc-preview { position:relative;width:100px;height:100px;opacity:var(--ra-opacity); }
+    .ra-cc-cross { position:absolute;left:50%;top:50%;width:0;height:0;transform:translate(-50%,-50%) rotate(var(--ra-rotation,0deg)); }
+    .ra-cc-part { position:absolute;display:block;box-sizing:border-box;background:var(--ra-color);border-radius:2px; }
+    .ra-cc-outline .ra-cc-part { filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+    .ra-cc-top {left:50%;bottom:var(--ra-gap);width:var(--ra-thick);height:var(--ra-arm);transform:translateX(-50%);}
+    .ra-cc-bottom {left:50%;top:var(--ra-gap);width:var(--ra-thick);height:var(--ra-arm);transform:translateX(-50%);}
+    .ra-cc-left {right:var(--ra-gap);top:50%;width:var(--ra-arm);height:var(--ra-thick);transform:translateY(-50%);}
+    .ra-cc-right {left:var(--ra-gap);top:50%;width:var(--ra-arm);height:var(--ra-thick);transform:translateY(-50%);}
+    .ra-cc-center {left:50%;top:50%;width:var(--ra-dot);height:var(--ra-dot);border-radius:50%;transform:translate(-50%,-50%);}
+    .ra-cc-ring {left:50%;top:50%;width:var(--ra-ring);height:var(--ra-ring);border:var(--ra-thick) solid var(--ra-color);border-radius:50%;background:transparent;transform:translate(-50%,-50%);}
+    .ra-cc-cross[data-style="dot"] .ra-cc-part:not(.ra-cc-center),
+    .ra-cc-cross[data-style="ring"] .ra-cc-part:not(.ra-cc-ring),
+    .ra-cc-cross:not([data-style="square"]) .ra-cc-square {display:none;}
+    .ra-cc-cross[data-style="square"] .ra-cc-part:not(.ra-cc-square),
+    .ra-cc-cross[data-style="classic"] .ra-cc-part.ra-cc-ring,
+    .ra-cc-cross[data-style="plus"] .ra-cc-part.ra-cc-ring,
+    .ra-cc-cross[data-style="x"] .ra-cc-part.ra-cc-ring {display:none;}
+    .ra-cc-cross[data-style="square"] .ra-cc-square {left:50%;top:50%;width:var(--ra-ring);height:var(--ra-ring);border:var(--ra-thick) solid var(--ra-color);background:transparent;transform:translate(-50%,-50%);}
+    .ra-cc-cross[data-style="x"] .ra-cc-top {transform:translateX(-50%) rotate(45deg);}
+    .ra-cc-cross[data-style="x"] .ra-cc-bottom {transform:translateX(-50%) rotate(45deg);}
+    .ra-cc-cross[data-style="x"] .ra-cc-left {transform:translateY(-50%) rotate(45deg);}
+    .ra-cc-cross[data-style="x"] .ra-cc-right {transform:translateY(-50%) rotate(45deg);}
+    .ra-cc-cross.no-center .ra-cc-center {display:none;}
+    #ra-cc-launch {position:fixed;top:12px;left:12px;z-index:2147483002;padding:8px 11px;border:1px solid #00dfff;border-radius:9px;background:rgba(5,20,38,.96);color:#00e5ff;font:800 11px system-ui;letter-spacing:.5px;}
+    #ra-cc-panel {position:fixed;top:54px;left:8px;z-index:2147483001;width:min(330px,calc(100vw - 16px));max-height:calc(100dvh - 66px);overflow:auto;box-sizing:border-box;padding:13px;color:#eafaff;background:rgba(5,15,32,.98);border:1px solid #00c8e8;border-radius:14px;box-shadow:0 10px 35px #0008;font:13px/1.4 system-ui,sans-serif;}
+    #ra-cc-panel * {box-sizing:border-box;}
+    #ra-cc-panel .head {display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;}
+    #ra-cc-panel .brand {font-weight:900;letter-spacing:1px;color:#00e5ff;}
+    #ra-cc-panel button {border:1px solid #087f9b;background:#0b2942;color:#eafaff;border-radius:8px;padding:7px 9px;font:700 11px system-ui;}
+    #ra-cc-panel button.active {background:#006b83;border-color:#00e5ff;}
+    #ra-cc-panel .close {font-size:18px;padding:2px 9px;}
+    #ra-cc-panel .preview {display:flex;align-items:center;justify-content:center;min-height:118px;margin:8px 0 12px;border:1px solid #14536b;border-radius:10px;background:radial-gradient(circle,#19364a 1px,transparent 1px);background-size:12px 12px;background-color:#081321;}
+    #ra-cc-panel .preview-label {color:#8eb6c2;font-size:10px;letter-spacing:1px;text-align:center;}
+    #ra-cc-panel .group {margin:10px 0;}
+    #ra-cc-panel label {display:flex;justify-content:space-between;gap:8px;margin-bottom:5px;color:#c5eaf2;}
+    #ra-cc-panel input[type=range] {width:100%;accent-color:#00d7f5;}
+    #ra-cc-panel input[type=color] {width:44px;height:28px;border:0;background:transparent;}
+    #ra-cc-panel .grid {display:grid;grid-template-columns:repeat(3,1fr);gap:5px;}
+    #ra-cc-panel .presets {display:grid;grid-template-columns:repeat(4,1fr);gap:5px;}
+    #ra-cc-panel .toggle-row,#ra-cc-panel .actions {display:flex;gap:6px;flex-wrap:wrap;}
+    #ra-cc-panel .hint {color:#8eb6c2;font-size:10px;margin-top:9px;}
+    @media(max-width:600px){#ra-cc-panel{width:min(310px,calc(100vw - 16px));}}
+  `;
+  document.head.appendChild(style);
+
+  const makeCross = (id) => {
+    const wrap = document.createElement('div');
+    wrap.id = id;
+    wrap.className = 'ra-cc-cross ra-cc-outline';
+    wrap.innerHTML = `
+      <i class="ra-cc-part ra-cc-top"></i><i class="ra-cc-part ra-cc-bottom"></i>
+      <i class="ra-cc-part ra-cc-left"></i><i class="ra-cc-part ra-cc-right"></i>
+      <i class="ra-cc-part ra-cc-center"></i><i class="ra-cc-part ra-cc-ring"></i>
+      <i class="ra-cc-part ra-cc-square"></i>`;
+    return wrap;
+  };
+
+  const live = document.createElement('div');
+  live.id = 'ra-cc-live';
+  live.appendChild(makeCross('ra-cc-live-cross'));
+  document.body.appendChild(live);
+
+  const launch = document.createElement('button');
+  launch.id = 'ra-cc-launch';
+  launch.type = 'button';
+  launch.textContent = 'RA CROSSHAIR';
+  document.body.appendChild(launch);
+
+  const panel = document.createElement('section');
+  panel.id = 'ra-cc-panel';
+  panel.hidden = true;
+  panel.innerHTML = `
+    <div class="head"><span class="brand">RA CROSSHAIR CREATOR</span><button class="close" data-close>×</button></div>
+    <div class="preview-label">LIVE PREVIEW · UPDATES AS YOU EDIT</div>
+    <div class="preview"><div id="ra-cc-preview"></div></div>
+    <div class="group"><label>SHAPE</label><div class="grid">
+      <button data-style="classic">CLASSIC</button><button data-style="plus">PLUS</button><button data-style="dot">DOT</button>
+      <button data-style="ring">RING</button><button data-style="x">X STYLE</button><button data-style="square">SQUARE</button>
+    </div></div>
+    <div class="group"><label for="ra-cc-color">COLOUR</label><input id="ra-cc-color" type="color"></div>
+    <div class="group"><label for="ra-cc-size">ARM / SHAPE SIZE <span id="ra-cc-size-v"></span></label><input id="ra-cc-size" type="range" min="5" max="42"></div>
+    <div class="group"><label for="ra-cc-thick">THICKNESS <span id="ra-cc-thick-v"></span></label><input id="ra-cc-thick" type="range" min="1" max="7"></div>
+    <div class="group"><label for="ra-cc-gap">CENTRE GAP <span id="ra-cc-gap-v"></span></label><input id="ra-cc-gap" type="range" min="0" max="18"></div>
+    <div class="group"><label for="ra-cc-rotation">ROTATION <span id="ra-cc-rotation-v"></span></label><input id="ra-cc-rotation" type="range" min="0" max="360" step="5"></div>
+    <div class="group"><label for="ra-cc-opacity">OPACITY <span id="ra-cc-opacity-v"></span></label><input id="ra-cc-opacity" type="range" min="20" max="100" step="5"></div>
+    <div class="group toggle-row">
+      <button id="ra-cc-outline">OUTLINE: ON</button>
+      <button id="ra-cc-center">CENTRE DOT: ON</button>
+      <button id="ra-cc-enabled">OVERLAY: ON</button>
+    </div>
+    <div class="group"><label>QUICK PRESETS</label><div class="presets">
+      <button data-preset="cyan">CYAN</button><button data-preset="green">GREEN</button>
+      <button data-preset="red">RED</button><button data-preset="white">WHITE</button>
+    </div></div>
+    <div class="group"><label>SAVE / LOAD PROFILES</label><div class="grid">
+      <button data-save="0">SAVE 1</button><button data-save="1">SAVE 2</button><button data-save="2">SAVE 3</button>
+      <button data-load="0">LOAD 1</button><button data-load="1">LOAD 2</button><button data-load="2">LOAD 3</button>
+    </div><div class="hint">Save overwrites that slot. Load applies the saved design.</div></div>
+    <div class="group actions"><button id="ra-cc-reset">RESET DEFAULTS</button><button id="ra-cc-hide">CLOSE PANEL</button></div>
+    <div class="hint">Screen overlay only. It does not change game aiming, hit detection, or controls. Drag-free fixed launcher is kept at the top-left.</div>
+  `;
+  document.body.appendChild(panel);
+
+  const $ = (q) => panel.querySelector(q);
+  const crossNodes = [live.querySelector('.ra-cc-cross')];
+  const preview = $('#ra-cc-preview');
+  preview.appendChild(makeCross('ra-cc-preview-cross'));
+  crossNodes.push(preview.firstElementChild);
+
+  function persist() {
+    try { localStorage.setItem('ra-crosshair-creator-v2', JSON.stringify({settings, profiles})); } catch (_) {}
+  }
+  function applyTo(node) {
+    const size = settings.size;
+    node.dataset.style = settings.style;
+    node.classList.toggle('ra-cc-outline', settings.outline);
+    node.classList.toggle('no-center', !settings.centerDot);
+    node.style.setProperty('--ra-color', settings.color);
+    node.style.setProperty('--ra-arm', `${size}px`);
+    node.style.setProperty('--ra-thick', `${settings.thickness}px`);
+    node.style.setProperty('--ra-gap', `${settings.gap}px`);
+    node.style.setProperty('--ra-dot', `${Math.max(2, settings.thickness + 1)}px`);
+    node.style.setProperty('--ra-ring', `${Math.max(10, size)}px`);
+    node.style.setProperty('--ra-opacity', String(settings.opacity / 100));
+    node.style.opacity = String(settings.opacity / 100);
+    node.style.setProperty('--ra-rotation', `${settings.rotation}deg`);
+  }
+  function render() {
+    crossNodes.forEach(applyTo);
+    live.hidden = !settings.enabled;
+    const controls = [
+      ['color', 'color'], ['size', 'size'], ['thick', 'thickness'],
+      ['gap', 'gap'], ['rotation', 'rotation'], ['opacity', 'opacity']
+    ];
+    controls.forEach(([id, key]) => {
+      $(`#ra-cc-${id}`).value = settings[key];
+      $(`#ra-cc-${id}-v`).textContent = key === 'opacity' ? `${settings[key]}%` : key === 'rotation' ? `${settings[key]}°` : `${settings[key]}px`;
+    });
+    panel.querySelectorAll('[data-style]').forEach(b => b.classList.toggle('active', b.dataset.style === settings.style));
+    $('#ra-cc-outline').textContent = `OUTLINE: ${settings.outline ? 'ON' : 'OFF'}`;
+    $('#ra-cc-center').textContent = `CENTRE DOT: ${settings.centerDot ? 'ON' : 'OFF'}`;
+    $('#ra-cc-enabled').textContent = `OVERLAY: ${settings.enabled ? 'ON' : 'OFF'}`;
+    $('#ra-cc-outline').classList.toggle('active', settings.outline);
+    $('#ra-cc-center').classList.toggle('active', settings.centerDot);
+    $('#ra-cc-enabled').classList.toggle('active', settings.enabled);
+    persist();
+  }
+
+  launch.addEventListener('click', () => { panel.hidden = !panel.hidden; });
+  panel.addEventListener('click', (e) => {
+    const styleButton = e.target.closest('[data-style]');
+    const presetButton = e.target.closest('[data-preset]');
+    if (styleButton) settings.style = styleButton.dataset.style;
+    if (presetButton) {
+      const presets = {
+        cyan: {color:'#00e5ff',style:'classic',size:22,thickness:2,gap:5,rotation:0},
+        green: {color:'#39ff88',style:'dot',size:18,thickness:3,gap:3,rotation:0},
+        red: {color:'#ff4b5c',style:'x',size:24,thickness:2,gap:4,rotation:0},
+        white: {color:'#ffffff',style:'ring',size:25,thickness:2,gap:4,rotation:0}
+      };
+      Object.assign(settings, presets[presetButton.dataset.preset]);
+    }
+    const saveButton = e.target.closest('[data-save]');
+    const loadButton = e.target.closest('[data-load]');
+    if (saveButton) profiles[Number(saveButton.dataset.save)] = {...settings};
+    if (loadButton) {
+      const savedProfile = profiles[Number(loadButton.dataset.load)];
+      if (savedProfile) settings = {...defaults, ...savedProfile};
+    }
+    if (e.target.closest('[data-close]') || e.target.closest('#ra-cc-hide')) panel.hidden = true;
+    if (e.target.closest('#ra-cc-outline')) settings.outline = !settings.outline;
+    if (e.target.closest('#ra-cc-center')) settings.centerDot = !settings.centerDot;
+    if (e.target.closest('#ra-cc-enabled')) settings.enabled = !settings.enabled;
+    if (e.target.closest('#ra-cc-reset')) settings = {...defaults};
+    render();
+  });
+
+  const inputs = {
+    'ra-cc-color': ['color', String],
+    'ra-cc-size': ['size', Number],
+    'ra-cc-thick': ['thickness', Number],
+    'ra-cc-gap': ['gap', Number],
+    'ra-cc-rotation': ['rotation', Number],
+    'ra-cc-opacity': ['opacity', Number]
+  };
+  Object.entries(inputs).forEach(([id, [key, cast]]) => {
+    $(`#${id}`).addEventListener('input', e => { settings[key] = cast(e.target.value); render(); });
+  });
+
+  render();
+})();
